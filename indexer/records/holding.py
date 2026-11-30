@@ -34,6 +34,9 @@ class HoldingIndexDocument(TypedDict, total=False):
     source_type_s: str
     content_types_sm: list[str]
     creator_name_s: str | None
+    creator_id: str | None
+    related_people_ids: list[str]
+    all_related_people_ids: list[str]
     has_digital_objects_b: bool
 
     # Convenience for URL construction; should not be used for lookups.
@@ -91,6 +94,8 @@ def create_holding_index_document(record: dict, cfg: dict) -> HoldingIndexDocume
         record_type_id,
         source_is_single_item,
         mss_profile=False,
+        source_marc_record=source_marc_record,
+        source_people_ids=set(record.get("source_people_ids") or []),
     )
 
     source_standard_title: list[dict] | None = get_titles(source_marc_record, "240")
@@ -198,6 +203,9 @@ def holding_index_document(
     record_type_id: int,
     source_single_item: bool,
     mss_profile: bool,
+    *,
+    source_marc_record: pymarc.Record,
+    source_people_ids: set[str],
 ) -> HoldingIndexDocument:
     """
     The holding index documents are used for indexing BOTH holding records AND source records for manuscripts. In this
@@ -211,6 +219,8 @@ def holding_index_document(
     :param record_type_id: The value of the record type identifier from the Muscat DB
     :param source_single_item: An indicator of whether the source record is a "single item" -- no parents, no children.
     :param mss_profile: Whether to use the Manuscripts profile ('holdingsmss.yml') for creating an exemplar record.
+    :param source_marc_record: Source MARC record, used to inherit the creator ID.
+    :param source_people_ids: People directly associated with the Source, not its other holdings.
     :return: A holding index document.
     """
     if "-" in holding_id:
@@ -240,5 +250,15 @@ def holding_index_document(
         )
 
     holding_core.update(additional_fields)
+
+    creator = to_solr_single(source_marc_record, "100", "0")
+    creator_id = f"person_{creator}" if creator else None
+    holding_core["creator_id"] = creator_id
+    # Keep the holding's direct ID list and relationship JSON unchanged. Only
+    # the combined discovery field inherits people from the Source.
+    all_people = source_people_ids | set(holding_core.get("related_people_ids") or [])
+    if creator_id:
+        all_people.add(creator_id)
+    holding_core["all_related_people_ids"] = sorted(all_people)
 
     return holding_core

@@ -86,6 +86,11 @@ def create_source_index_documents(record: dict, cfg: dict) -> list[dict]:
 
     creator_name: str | None = get_creator_name(marc_record)
 
+    people: list = record.get("people") or []
+    people_names: list | None = get_people_names(people)
+    variant_people_names: list | None = _get_variant_people_names(people)
+    source_people_ids: set[str] = {p["id"] for p in people}
+
     holding_info: list[dict] = record.get("holdings") or []
     parent_holding_info: list[dict] = record.get("parent_holdings") or []
 
@@ -133,6 +138,7 @@ def create_source_index_documents(record: dict, cfg: dict) -> list[dict]:
             creator_name,
             record_type_id,
             institution_places,
+            source_people_ids,
         )
         or []
     )
@@ -212,17 +218,7 @@ def create_source_index_documents(record: dict, cfg: dict) -> list[dict]:
         else None
     )
 
-    people: list = record.get("people") or []
-    people_names: list | None = get_people_names(people)
-
-    variant_people_names: list | None = _get_variant_people_names(people)
-
-    source_people_ids: set[str] = {p["id"] for p in people}
     holding_people_ids: set[str] = _get_holding_people_ids(holdings_marc)
-
-    # merge the two sets
-    source_people_ids |= holding_people_ids
-    related_people_ids: list[str] = list(source_people_ids)
 
     variant_standard_terms: list | None = _get_variant_standard_terms(
         record.get("alt_standard_terms") or []
@@ -339,7 +335,6 @@ def create_source_index_documents(record: dict, cfg: dict) -> list[dict]:
         "people_names_sm": people_names,
         "variant_people_names_sm": variant_people_names,
         "variant_standard_terms_sm": variant_standard_terms,
-        "related_people_ids": related_people_ids,
         "is_contents_record_b": get_is_contents_record(record_type_id, parent_id),
         "is_collection_record_b": get_is_collection_record(record_type_id, child_count),
         "is_composite_volume_b": record_type_id == 11,
@@ -388,7 +383,12 @@ def create_source_index_documents(record: dict, cfg: dict) -> list[dict]:
     # in this field.
     source_core["all_related_institutions_ids"] = list(set(all_related_institutions))
     creator_id: list[str] = [f] if (f := additional_fields.get("creator_id")) else []
-    source_core["all_related_people_ids"] = list(set(related_people_ids + creator_id))
+    source_core["all_related_people_ids"] = list(
+        source_people_ids | holding_people_ids | set(creator_id)
+    )
+    # Only Source relationships belong here; creators and holding-only people
+    # remain available through the combined lookup above.
+    source_core["related_people_ids"] = list(source_people_ids - set(creator_id))
 
     source_dates: list[int] | None = additional_fields.get("date_ranges_im")
     creator_name = additional_fields.get("creator_name_s")
@@ -430,6 +430,7 @@ def _get_manuscript_holdings(
     creator_name: str | None,
     record_type_id: int,
     institution_places: list[str],
+    source_people_ids: set[str],
 ) -> list[HoldingIndexDocument] | None:
     """
     Create a holding record for sources that do not actually have a holding record, e.g., manuscripts
@@ -454,6 +455,8 @@ def _get_manuscript_holdings(
         record_type_id,
         source_is_single_item,
         mss_profile=True,
+        source_marc_record=record,
+        source_people_ids=source_people_ids,
     )
 
     # Optionally add the city if we know it.

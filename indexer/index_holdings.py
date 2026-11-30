@@ -21,7 +21,12 @@ def _get_holdings_groups(cfg: dict) -> Generator[dict]:
     sql = f"""SELECT holdings.id AS id, holdings.source_id AS source_id, holdings.marc_source AS marc_source,
                 holdings.created_at AS created, holdings.updated_at AS updated,
                 sources.std_title AS source_title, sources.composer AS creator_name,
-                sources.record_type as record_type, sources.marc_source AS source_record_marc,
+                 sources.record_type as record_type, sources.marc_source AS source_record_marc,
+                 (SELECT jsonb_agg(DISTINCT CONCAT('person_', p.id))
+                     FROM {dbname}.people AS p
+                     JOIN {dbname}.sources_to_people AS sp ON sp.person_id = p.id
+                     WHERE sp.source_id = sources.id
+                 ) AS source_people_ids,
                 (SELECT comp.marc_source FROM sources AS comp WHERE holdings.collection_id = comp.id) AS comp_marc,
                 (SELECT inst.marc_source
                     FROM institutions AS inst
